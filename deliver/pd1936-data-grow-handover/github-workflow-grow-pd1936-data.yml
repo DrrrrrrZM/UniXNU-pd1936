@@ -1,11 +1,12 @@
-# 放到一个 GitHub 仓库的 .github/workflows/grow-pd1936-data.yml
-# 仓库内容 = 本交接包根目录（含 scripts/ drivers/ input/base.dbr check_grown.py）。
-# 手动触发：Actions → grow-pd1936-data → Run workflow（gib 填 3）。
-# 完成后在该次 run 的 Artifacts 里下载 pd1936-data-3g。
+# PD1936 Data seed grow: run on GitHub-hosted macOS (real macOS with hdiutil + diskutil).
+# Repo layout assumption: this bundle is committed at deliver/pd1936-data-grow-handover/ in
+# DrrrrrrZM/UniXNU-pd1936 (branch handover/data-grow).  If you instead make a fresh repo whose
+# ROOT is the bundle itself, change BUNDLE below to "." (or delete the working-directory lines).
+# Triggers: push to handover/data-grow, or manual workflow_dispatch (gib input, default 3).
+# Output: artifact pd1936-data-<gib>g containing data-<gib>g.dbr.
 name: grow-pd1936-data
 
 on:
-  # 推送到 handover/data-grow 分支即自动运行（workflow_dispatch 按钮只在默认分支上才显示）
   push:
     branches:
       - handover/data-grow
@@ -16,15 +17,19 @@ on:
         required: true
         default: '3'
 
+env:
+  # path of the handover bundle inside the repository
+  BUNDLE: deliver/pd1936-data-grow-handover
+
 jobs:
   grow:
-    # GitHub-hosted macOS runner: real macOS with hdiutil + diskutil
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: Show runner / tools
+        working-directory: deliver/pd1936-data-grow-handover
         run: |
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
           sw_vers
@@ -35,6 +40,7 @@ jobs:
           shasum -a 256 input/base.dbr
 
       - name: Grow the PD1936 Data seed (APFS resizeContainer)
+        working-directory: deliver/pd1936-data-grow-handover
         run: |
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
           mkdir -p out
@@ -46,5 +52,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pd1936-data-${{ inputs.gib }}g
-          path: out/data-${{ inputs.gib }}g.dbr
+          path: deliver/pd1936-data-grow-handover/out/data-${{ inputs.gib }}g.dbr
           if-no-files-found: error
