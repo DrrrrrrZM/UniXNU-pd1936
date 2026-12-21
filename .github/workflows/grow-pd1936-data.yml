@@ -26,13 +26,17 @@ jobs:
 
       - name: Show runner / tools
         run: |
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
           sw_vers
-          which hdiutil diskutil python3
+          command -v hdiutil || true
+          command -v diskutil || true
+          command -v python3 || true
           python3 --version
           shasum -a 256 input/base.dbr
 
       - name: Grow the PD1936 Data seed (APFS resizeContainer)
         run: |
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
           mkdir -p out
           python3 scripts/seed-data-grow.py --gib "${{ inputs.gib }}" input/base.dbr "out/data-${{ inputs.gib }}g.dbr"
           python3 check_grown.py "out/data-${{ inputs.gib }}g.dbr" --gib "${{ inputs.gib }}"
