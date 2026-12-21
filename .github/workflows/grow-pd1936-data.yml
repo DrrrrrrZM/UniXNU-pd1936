@@ -5,6 +5,10 @@
 name: grow-pd1936-data
 
 on:
+  # 推送到 handover/data-grow 分支即自动运行（workflow_dispatch 按钮只在默认分支上才显示）
+  push:
+    branches:
+      - handover/data-grow
   workflow_dispatch:
     inputs:
       gib:

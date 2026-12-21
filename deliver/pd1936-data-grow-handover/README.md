@@ -47,11 +47,11 @@ bash grow.sh 3
 
 GitHub-hosted 的 **macOS runner**（`macos-14` / `macos-15`）是真实 macOS，自带 `hdiutil`、`diskutil`、`python3`，可以跑 `seed-data-grow.py`。
 
-做法：
+做法（已有现成分支 `handover/data-grow` @ `DrrrrrrZM/UniXNU-pd1936` 可参考）：
 1. 新建一个 GitHub 仓库（public/private 都行），把**本包根目录的全部内容**（含 `input/base.dbr`、`scripts/`、`drivers/`、`check_grown.py`）push 进去。
 2. 把 `github-workflow-grow-pd1936-data.yml` 复制为 `.github/workflows/grow-pd1936-data.yml` 并 push。
-3. 仓库页面 → **Actions** → `grow-pd1936-data` → **Run workflow**（`gib` 填 `3`）。
-4. 跑完（约几分钟）进入这次 run → 页面底部 **Artifacts** → 下载 `pd1936-data-3g`（zip 里是 `data-3g.dbr`），发回给我。
+   - 该 workflow 已含 **`on: push: branches: [handover/data-grow]`**：推到名为 `handover/data-grow` 的分支就自动跑（`workflow_dispatch` 按钮只在 workflow 位于默认分支时才出现，所以别只靠手动按钮）。
+3. 跑完（约几分钟）进入 **Actions** 里这次 run → 页面底部 **Artifacts** → 下载 `pd1936-data-3g`（zip 里是 `data-3g.dbr`），发回给我。
 
 注意事项：
 - public 仓库 Actions 免费；**private 仓库 macOS runner 按 10× 计分钟**（免费额度 2000 分钟/月 → macOS 约 200 分钟）。
