@@ -62,6 +62,21 @@ jobs:
           shasum -a 256 "out/data-${GIB}g.dbr"
           ls -l out/
 
+      - name: Shrink the grown container to 2 GiB (logical == 0x80000000, writable sparse path)
+        working-directory: deliver/pd1936-data-grow-handover
+        run: |
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          GIB="${GIB:-3}"
+          python3 shrink_2g.py "out/data-${GIB}g.dbr" out/data-2g.dbr
+          shasum -a 256 out/data-2g.dbr
+          ls -l out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-2g
+          path: deliver/pd1936-data-grow-handover/out/data-2g.dbr
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: pd1936-data-${{ inputs.gib || '3' }}g
