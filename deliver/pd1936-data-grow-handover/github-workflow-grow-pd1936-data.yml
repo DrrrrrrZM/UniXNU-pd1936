@@ -1,0 +1,42 @@
+# 放到一个 GitHub 仓库的 .github/workflows/grow-pd1936-data.yml
+# 仓库内容 = 本交接包根目录（含 scripts/ drivers/ input/base.dbr check_grown.py）。
+# 手动触发：Actions → grow-pd1936-data → Run workflow（gib 填 3）。
+# 完成后在该次 run 的 Artifacts 里下载 pd1936-data-3g。
+name: grow-pd1936-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      gib:
+        description: 'target container size in GiB (3..1024)'
+        required: true
+        default: '3'
+
+jobs:
+  grow:
+    # GitHub-hosted macOS runner: real macOS with hdiutil + diskutil
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner / tools
+        run: |
+          sw_vers
+          which hdiutil diskutil python3
+          python3 --version
+          shasum -a 256 input/base.dbr
+
+      - name: Grow the PD1936 Data seed (APFS resizeContainer)
+        run: |
+          mkdir -p out
+          python3 scripts/seed-data-grow.py --gib "${{ inputs.gib }}" input/base.dbr "out/data-${{ inputs.gib }}g.dbr"
+          python3 check_grown.py "out/data-${{ inputs.gib }}g.dbr" --gib "${{ inputs.gib }}"
+          shasum -a 256 "out/data-${{ inputs.gib }}g.dbr"
+          ls -l out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-${{ inputs.gib }}g
+          path: out/data-${{ inputs.gib }}g.dbr
+          if-no-files-found: error
