@@ -47,11 +47,14 @@ def main():
     bs = struct.unpack_from('<I', h, 36)[0]
     blocks = struct.unpack_from('<Q', h, 40)[0]
     print('after shrink: block_size', bs, 'block_count', blocks, '=', blocks * bs, 'B')
-    if blocks * bs != TWO_GIB:
-        print('container is not exactly 2 GiB; abort')
+    # diskutil's "2g" is decimal 2 GB: it targets ~1,999,998,976 B (488,281 blocks), which is <= 2 GiB
+    # (0x80000000) and therefore still takes NativeRamBlock's writable sparse.pages path.
+    if blocks * bs > TWO_GIB or blocks * bs < 1500 * 1024 * 1024:
+        print('container size out of expected range (want <= 2 GiB and >= 1.5 GB)')
         return 2
+    size = blocks * bs
     import os
-    os.truncate(raw, TWO_GIB)
+    os.truncate(raw, size)
     meta = pr.pack(raw, dst)
     raw.unlink()
     print('OUT', dst, dst.stat().st_size, 'B sha256', hashlib.sha256(dst.read_bytes()).hexdigest())
