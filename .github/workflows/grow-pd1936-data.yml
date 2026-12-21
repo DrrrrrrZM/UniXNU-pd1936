@@ -1,9 +1,9 @@
-# PD1936 Data seed grow: run on GitHub-hosted macOS (real macOS with hdiutil + diskutil).
+# PD1936 Data seed grow: run on GitHub-hosted macOS (real macOS with hdiutil + diskutil + fsck_apfs).
 # Repo layout assumption: this bundle is committed at deliver/pd1936-data-grow-handover/ in
-# DrrrrrrZM/UniXNU-pd1936 (branch handover/data-grow).  If you instead make a fresh repo whose
-# ROOT is the bundle itself, change the working-directory lines and BUNDLE to match.
-# Triggers: push to handover/data-grow (gib defaults to 3), or manual workflow_dispatch (gib input).
-# Output: artifact pd1936-data-<gib>g containing data-<gib>g.dbr.
+# DrrrrrrZM/UniXNU-pd1936 (branch handover/data-grow).
+# Flow: (1) try fsck_apfs -y repair on the handcrafted seed -> out/base-repaired.dbr
+#       (2) seed-data-grow.py --gib N (official: diskutil apfs resizeContainer + packed_ramdisk.pack)
+#       (3) check_grown.py --gib N   (4) upload data-Ng.dbr
 name: grow-pd1936-data
 
 on:
@@ -34,10 +34,18 @@ jobs:
           sw_vers
           command -v hdiutil || true
           command -v diskutil || true
-          command -v python3 || true
+          command -v fsck_apfs || true
           python3 --version
           echo "GIB=${GIB:-3}"
           shasum -a 256 input/base-fixed2.dbr
+
+      - name: Try fsck_apfs -y repair on handcrafted seed
+        working-directory: deliver/pd1936-data-grow-handover
+        run: |
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          mkdir -p out
+          python3 repair_seed.py input/base-fixed2.dbr out/base-repaired.dbr
+          ls -l out/
 
       - name: Grow the PD1936 Data seed (APFS resizeContainer)
         working-directory: deliver/pd1936-data-grow-handover
@@ -46,7 +54,10 @@ jobs:
           GIB="${GIB:-3}"
           echo "growing to ${GIB} GiB"
           mkdir -p out
-          python3 scripts/seed-data-grow.py --gib "$GIB" input/base-fixed2.dbr "out/data-${GIB}g.dbr"
+          SRC=out/base-repaired.dbr
+          [ -f "$SRC" ] || SRC=input/base-fixed2.dbr
+          echo "SRC=$SRC"
+          python3 scripts/seed-data-grow.py --gib "$GIB" "$SRC" "out/data-${GIB}g.dbr"
           python3 check_grown.py "out/data-${GIB}g.dbr" --gib "$GIB"
           shasum -a 256 "out/data-${GIB}g.dbr"
           ls -l out/
