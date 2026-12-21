@@ -1,8 +1,8 @@
 # PD1936 Data seed grow: run on GitHub-hosted macOS (real macOS with hdiutil + diskutil).
 # Repo layout assumption: this bundle is committed at deliver/pd1936-data-grow-handover/ in
 # DrrrrrrZM/UniXNU-pd1936 (branch handover/data-grow).  If you instead make a fresh repo whose
-# ROOT is the bundle itself, change BUNDLE below to "." (or delete the working-directory lines).
-# Triggers: push to handover/data-grow, or manual workflow_dispatch (gib input, default 3).
+# ROOT is the bundle itself, change the working-directory lines and BUNDLE to match.
+# Triggers: push to handover/data-grow (gib defaults to 3), or manual workflow_dispatch (gib input).
 # Output: artifact pd1936-data-<gib>g containing data-<gib>g.dbr.
 name: grow-pd1936-data
 
@@ -17,14 +17,13 @@ on:
         required: true
         default: '3'
 
-env:
-  # path of the handover bundle inside the repository
-  BUNDLE: deliver/pd1936-data-grow-handover
-
 jobs:
   grow:
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      BUNDLE: deliver/pd1936-data-grow-handover
+      GIB: ${{ inputs.gib || '3' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,20 +36,23 @@ jobs:
           command -v diskutil || true
           command -v python3 || true
           python3 --version
+          echo "GIB=${GIB:-3}"
           shasum -a 256 input/base.dbr
 
       - name: Grow the PD1936 Data seed (APFS resizeContainer)
         working-directory: deliver/pd1936-data-grow-handover
         run: |
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          GIB="${GIB:-3}"
+          echo "growing to ${GIB} GiB"
           mkdir -p out
-          python3 scripts/seed-data-grow.py --gib "${{ inputs.gib }}" input/base.dbr "out/data-${{ inputs.gib }}g.dbr"
-          python3 check_grown.py "out/data-${{ inputs.gib }}g.dbr" --gib "${{ inputs.gib }}"
-          shasum -a 256 "out/data-${{ inputs.gib }}g.dbr"
+          python3 scripts/seed-data-grow.py --gib "$GIB" input/base.dbr "out/data-${GIB}g.dbr"
+          python3 check_grown.py "out/data-${GIB}g.dbr" --gib "$GIB"
+          shasum -a 256 "out/data-${GIB}g.dbr"
           ls -l out/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pd1936-data-${{ inputs.gib }}g
-          path: deliver/pd1936-data-grow-handover/out/data-${{ inputs.gib }}g.dbr
+          name: pd1936-data-${{ inputs.gib || '3' }}g
+          path: deliver/pd1936-data-grow-handover/out/data-${{ inputs.gib || '3' }}g.dbr
           if-no-files-found: error
