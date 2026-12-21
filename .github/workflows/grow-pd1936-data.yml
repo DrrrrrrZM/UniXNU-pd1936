@@ -37,7 +37,7 @@ jobs:
           command -v python3 || true
           python3 --version
           echo "GIB=${GIB:-3}"
-          shasum -a 256 input/base-fixed.dbr
+          shasum -a 256 input/base-fixed2.dbr
 
       - name: Grow the PD1936 Data seed (APFS resizeContainer)
         working-directory: deliver/pd1936-data-grow-handover
@@ -46,7 +46,7 @@ jobs:
           GIB="${GIB:-3}"
           echo "growing to ${GIB} GiB"
           mkdir -p out
-          python3 scripts/seed-data-grow.py --gib "$GIB" input/base-fixed.dbr "out/data-${GIB}g.dbr"
+          python3 scripts/seed-data-grow.py --gib "$GIB" input/base-fixed2.dbr "out/data-${GIB}g.dbr"
           python3 check_grown.py "out/data-${GIB}g.dbr" --gib "$GIB"
           shasum -a 256 "out/data-${GIB}g.dbr"
           ls -l out/

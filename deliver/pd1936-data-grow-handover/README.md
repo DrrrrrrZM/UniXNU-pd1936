@@ -82,3 +82,11 @@ Error: -69716: Storage system verify or repair failed
 
 原因：原种子 fsroot 树里 `com.apple.fs.symlink` 那条 xattr 键多带了一个 NUL 被算进 key length（31，应为 30）。
 `input/base-fixed.dbr` 是修好后的种子（sha256 `5a23c90e12f66de607883b4e899a4ce34b86f55b9952ed17ab5e21d7867e37a2`，1,048,720 B；逻辑 sha256 `71cdea7c158e207b5538a9ea304ef7ca94a19f59f72ecae93f2cc576c97a1cf7`；logical 134,217,728 B；容器 UUID / 卷 UUID / block_count 不变）。**workflow 和 `grow.sh` 已经改用 `input/base-fixed.dbr`**；`input/base.dbr` 是修复前原件，仅留对照。
+
+## 再更新（2026-12-21，cx56 rev2）：请用 `input/base-fixed2.dbr`
+
+`base-fixed.dbr`（cx55）把 xattr 键的尾部 NUL 去掉、klen 31→30 后，macOS fsck 改报：
+`error: extended attribute (id 252): invalid name (com.apple.fs.symlink), given name_len (20)`。
+按 Apple APFS Reference（`j_xattr_key_t.name_len` = 名字长度**含结尾 NUL**）与 apfsprogs `read_xattr_key`（`strlen(name)+1 == namelen`）：正确修法是 **name_len 20→21（把 NUL 计入），key length 保持 31**。
+`input/base-fixed2.dbr`（sha256 `9bb92f9d0267d4740102d8d4561cc2e4595bcc07ee00833b272d788766af7ab7`，1,048,720 B；逻辑 sha256 `836317142ce25ccb5623e43ed6281613796de866bf7926cd45d4de0a31e61161`）从原始种子出发只改 block 30013 的 name_len u16（20→21）+ 重算 Fletcher64。
+**workflow 与 `grow.sh` 已改用 `input/base-fixed2.dbr`**；`base.dbr`、`base-fixed.dbr` 仅留作对照。
