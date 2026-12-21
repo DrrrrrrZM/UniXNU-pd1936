@@ -66,3 +66,19 @@ GitHub-hosted 的 **macOS runner**（`macos-14` / `macos-15`）是真实 macOS�
 - swap/transfer 是否超过 4 帧、`FRAME`、SpringBoard 是否继续。
 
 包内校验见 `SHA256SUMS`。
+
+---
+
+## 更新（2026-12-21，cx55）：请用 `input/base-fixed.dbr`
+
+第一次在 GitHub Actions `macos-26` 上跑官方 `seed-data-grow.py` 时，macOS 的 APFS 校验拒绝了原 `input/base.dbr`：
+
+```
+error: extended attribute (id 252): invalid key length (31), given name_len (20)
+fsroot tree is invalid
+The volume /dev/rdisk8s1 with UUID 171D2590-2A34-44C4-A170-9C77A5E777D2 was found to be corrupt and cannot be repaired
+Error: -69716: Storage system verify or repair failed
+```
+
+原因：原种子 fsroot 树里 `com.apple.fs.symlink` 那条 xattr 键多带了一个 NUL 被算进 key length（31，应为 30）。
+`input/base-fixed.dbr` 是修好后的种子（sha256 `5a23c90e12f66de607883b4e899a4ce34b86f55b9952ed17ab5e21d7867e37a2`，1,048,720 B；逻辑 sha256 `71cdea7c158e207b5538a9ea304ef7ca94a19f59f72ecae93f2cc576c97a1cf7`；logical 134,217,728 B；容器 UUID / 卷 UUID / block_count 不变）。**workflow 和 `grow.sh` 已经改用 `input/base-fixed.dbr`**；`input/base.dbr` 是修复前原件，仅留对照。

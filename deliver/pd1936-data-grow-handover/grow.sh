@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 GIB=${1:-3}
 mkdir -p out
 echo "== seed-data-grow.py --gib $GIB"
-python3 scripts/seed-data-grow.py --gib "$GIB" input/base.dbr "out/data-${GIB}g.dbr"
+python3 scripts/seed-data-grow.py --gib "$GIB" input/base-fixed.dbr "out/data-${GIB}g.dbr"
 echo "== check"
 python3 check_grown.py "out/data-${GIB}g.dbr" --gib "$GIB"
 echo "== sha256"
