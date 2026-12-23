@@ -382,7 +382,7 @@ def patch_uuids(raw_path, bs, count):
                 stored = struct.unpack_from('<Q', blk, 0)[0]
                 if fletcher_ck(blk) != stored:
                     raise RuntimeError('UUID hit in a block with an invalid checksum: block %d' % bno)
-                nb = blk.replace(old_c, new_c).replace(old_v, new_v)
+                nb = bytearray(blk.replace(old_c, new_c).replace(old_v, new_v))
                 struct.pack_into('<Q', nb, 0, fletcher_ck(nb))
                 mm[bno * bs:(bno + 1) * bs] = nb
                 patched.append({'block': bno, 'oid': struct.unpack_from('<Q', blk, 8)[0],
@@ -564,11 +564,14 @@ def main():
         if not vdev:
             raise RuntimeError('no volume device after patch')
         vpath = vdev if vdev.startswith('/dev/') else '/dev/' + vdev
+        vu = str((vol or {}).get('APFSVolumeUUID', '')).upper()
+        log('diskutil APFSVolumeUUID (apfs list)', vu)
         info = diskutil_info_plist(vpath)
         blob = json.dumps(info, default=str).upper()
         log('diskutil info -plist uuid fields:', {k: info.get(k) for k in info if 'uuid' in k.lower()})
-        if str(VOLUME_UUID).upper() not in blob:
-            raise RuntimeError('volume UUID not reported by diskutil info -plist')
+        if vu != str(VOLUME_UUID).upper() and str(VOLUME_UUID).upper() not in blob:
+            raise RuntimeError('volume UUID mismatch: apfs list=%s' % vu)
+        report['diskutil_apfs_list_volume_uuid'] = vu
         report['diskutil_info_uuid_fields'] = {k: info.get(k) for k in info if 'uuid' in k.lower()}
         fsck = run(['fsck_apfs', '-n', vpath], check=False, timeout=1200)
         report['fsck_apfs_n_rc'] = fsck.returncode
