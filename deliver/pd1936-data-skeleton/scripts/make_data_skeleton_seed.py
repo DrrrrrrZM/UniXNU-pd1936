@@ -469,22 +469,33 @@ def main():
         time.sleep(0.5)
         rows = inventory(mp)
         inv_path.write_text(fmt_inventory(rows), encoding='utf-8')
-        problems, extra = validate(rows)
+        problems, extra = validate(rows, strict=False)
         log('inventory rows:', len(rows), 'extra:', extra)
-        if extra:
+        removed_all = []
+        for attempt in range(5):
+            if not extra:
+                break
             removed = cleanup_extra(mp, extra)
-            log('removed extra macOS metadata entries:', removed)
-            report['removed_extra_entries'] = removed
+            log('removed extra macOS metadata entries (try %d):' % (attempt + 1), removed)
+            removed_all += removed
             os.sync()
+            time.sleep(1)
             rows = inventory(mp)
-            inv_path.write_text(fmt_inventory(rows), encoding='utf-8')
-            problems, extra = validate(rows)
+            problems, extra = validate(rows, strict=False)
+        inv_path.write_text(fmt_inventory(rows), encoding='utf-8')
+        if removed_all:
+            report['removed_extra_entries'] = removed_all
+        if extra:
+            log('WARNING: macOS metadata entries reappeared after cleanup; left in place:', extra)
+            report['extra_remaining'] = extra
         if problems:
             for pr_ in problems[:40]:
                 log('PROBLEM', pr_)
             raise RuntimeError('skeleton validation failed (%d problems)' % len(problems))
-        counts = {t: sum(1 for r in rows if r['type'] == t and r['path']) for t in ('dir', 'file', 'lnk')}
-        log('validated skeleton:', counts, 'root mode', rows[0]['mode'], rows[0]['uid'], rows[0]['gid'])
+        extra_set = set(extra)
+        counts = {t: sum(1 for r in rows if r['type'] == t and r['path'] and r['path'] not in extra_set)
+                  for t in ('dir', 'file', 'lnk')}
+        log('validated skeleton:', counts, 'extra_left:', extra, 'root mode', rows[0]['mode'], rows[0]['uid'], rows[0]['gid'])
         report['counts'] = counts
         report['root'] = {k: rows[0][k] for k in ('mode', 'uid', 'gid')}
         report['file_sha256'] = {r['path']: r['sha256'] for r in rows if r['type'] == 'file'}
