@@ -7,9 +7,6 @@
 name: grow-pd1936-data
 
 on:
-  push:
-    branches:
-      - handover/data-grow
   workflow_dispatch:
     inputs:
       gib:

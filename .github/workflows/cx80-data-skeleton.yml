@@ -1,0 +1,76 @@
+# cx80: clean 2 GB APFS Data seed on a real macOS runner.
+# hdiutil/diskutil create a brand-new APFS volume -> write the nabu (zzweiqing) Data
+# skeleton statically (directories/symlinks/plists, exact mode+uid+gid) -> shrink the
+# container to diskutil "2g" (1,999,998,976 B / 488,281 blocks) -> patch the random
+# container/volume UUIDs back to the fixed PD1936 values -> fsck_apfs -n -> DBRDISK1.
+name: cx80-data-skeleton
+
+on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - 'deliver/pd1936-data-skeleton/**'
+      - '.github/workflows/cx80-data-skeleton.yml'
+  workflow_dispatch:
+
+jobs:
+  skeleton:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner / tools
+        run: |
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          sw_vers
+          command -v hdiutil diskutil fsck_apfs newfs_apfs
+          python3 --version
+          df -h /
+
+      - name: Build clean 2 GB APFS Data seed with the nabu skeleton
+        run: |
+          set -o pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          mkdir -p out/cx80
+          PY=$(command -v python3)
+          echo "python=$PY"
+          sudo "$PY" deliver/pd1936-data-skeleton/scripts/make_data_skeleton_seed.py \
+              --outdir out/cx80 \
+              --keep-raw 2>&1 | tee out/cx80/run.log
+          echo "pipeline rc=$?"
+          ls -l out/cx80/
+          rm -rf out/cx80/work
+
+      - name: Summarize report
+        if: always()
+        run: |
+          if [ -f out/cx80/report.json ]; then
+            python3 -c "import json; r=json.load(open('out/cx80/report.json')); print(json.dumps({k:r.get(k) for k in ('counts','block_size','block_count','logical_bytes','logical_sha256','seed_file_bytes','seed_file_sha256','container_uuid_at_0x48','volume_uuid_at_0xf0','fsck_apfs_n_rc','validation')}, indent=2))"
+          else
+            echo "no report.json"
+            tail -60 out/cx80/run.log || true
+          fi
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-cx80-2g-logs
+          path: |
+            out/cx80/report.json
+            out/cx80/tree-inventory.txt
+            out/cx80/run.log
+          if-no-files-found: warn
+
+      - name: Upload seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-cx80-2g
+          path: |
+            out/cx80/seed-data.cx80-2g.dbr
+            out/cx80/report.json
+            out/cx80/tree-inventory.txt
+            out/cx80/run.log
+          if-no-files-found: error
