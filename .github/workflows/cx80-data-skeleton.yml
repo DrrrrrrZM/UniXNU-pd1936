@@ -37,11 +37,12 @@ jobs:
           PY=$(command -v python3)
           echo "python=$PY"
           sudo "$PY" deliver/pd1936-data-skeleton/scripts/make_data_skeleton_seed.py \
-              --outdir out/cx80 \
-              --keep-raw 2>&1 | tee out/cx80/run.log
+              --outdir out/cx80 2>&1 | tee out/cx80/run.log
           echo "pipeline rc=$?"
           ls -l out/cx80/
-          rm -rf out/cx80/work
+          sudo rm -rf out/cx80/work || true
+          test -s out/cx80/seed-data.cx80-2g.dbr
+          shasum -a 256 out/cx80/seed-data.cx80-2g.dbr
 
       - name: Summarize report
         if: always()
