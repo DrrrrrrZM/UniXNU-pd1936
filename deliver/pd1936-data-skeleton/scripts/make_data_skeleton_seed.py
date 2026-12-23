@@ -293,8 +293,11 @@ def validate(rows, strict=True):
 
 def cleanup_extra(mount, extra):
     removed = []
-    for rel in extra:
+    # children first: removing a directory extra already removes its listed children
+    for rel in sorted(extra, key=lambda r: r.count('/'), reverse=True):
         p = os.path.join(mount, rel)
+        if not os.path.lexists(p):
+            continue
         if os.path.isdir(p) and not os.path.islink(p):
             shutil.rmtree(p)
         else:
@@ -499,7 +502,8 @@ def main():
         report['counts'] = counts
         report['root'] = {k: rows[0][k] for k in ('mode', 'uid', 'gid')}
         report['file_sha256'] = {r['path']: r['sha256'] for r in rows if r['type'] == 'file'}
-        report['validation'] = 'OK: all modes/uids/gids/targets/file sha256 match the nabu tables, no extras'
+        report['validation'] = ('OK: all modes/uids/gids/targets/file sha256 match the nabu tables'
+                                + ('; macos hidden extras left: %r' % (extra,) if extra else '; no extras'))
         os.sync()
         time.sleep(1)
         ok = True
