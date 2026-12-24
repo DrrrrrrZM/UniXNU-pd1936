@@ -1,4 +1,4 @@
-name: cx95-oslog-decode
+﻿name: cx95-oslog-decode
 
 on:
   push:
@@ -27,21 +27,21 @@ jobs:
       - name: Assemble cx95 archive directory
         run: |
           set -euo pipefail
-          rm -rf out/cx95-archive
-          mkdir -p out/cx95-archive/Persist out/cx95-archive/Special out/cx95-archive/timesync
-          cp .github/cx95-ufdump/Persist/0000000000000001.tracev3 out/cx95-archive/Persist/
-          cp .github/cx95-ufdump/Special/0000000000000001.tracev3 out/cx95-archive/Special/
-          cp .github/cx95-ufdump/timesync/0000000000000002.timesync out/cx95-archive/timesync/
-          cp .github/cx95-ufdump/version.plist .github/cx95-ufdump/logd.0.log .github/cx95-ufdump/logd_helper.0.log out/cx95-archive/
-          find out/cx95-archive -type f -exec ls -l {} \;
-          xxd -l 32 out/cx95-archive/Persist/0000000000000001.tracev3 || true
+          rm -rf out/cx95.logarchive
+          mkdir -p out/cx95.logarchive/Persist out/cx95.logarchive/Special out/cx95.logarchive/timesync
+          cp .github/cx95-ufdump/Persist/0000000000000001.tracev3 out/cx95.logarchive/Persist/
+          cp .github/cx95-ufdump/Special/0000000000000001.tracev3 out/cx95.logarchive/Special/
+          cp .github/cx95-ufdump/timesync/0000000000000002.timesync out/cx95.logarchive/timesync/
+          cp .github/cx95-ufdump/version.plist .github/cx95-ufdump/logd.0.log .github/cx95-ufdump/logd_helper.0.log out/cx95.logarchive/
+          find out/cx95.logarchive -type f -exec ls -l {} \;
+          xxd -l 32 out/cx95.logarchive/Persist/0000000000000001.tracev3 || true
 
       - name: log show --archive (info/debug, compact)
         run: |
           set -uo pipefail
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
           T0=$(date +%s)
-          /usr/bin/log show --archive out/cx95-archive --info --debug --style compact > out/cx95-logshow.txt 2> out/cx95-logshow.err
+          /usr/bin/log show --archive out/cx95.logarchive --info --debug --style compact > out/cx95-logshow.txt 2> out/cx95-logshow.err
           rc=$?
           T1=$(date +%s)
           echo "log show rc=$rc elapsed=$((T1-T0))s"
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -uo pipefail
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
-          /usr/bin/log show --archive out/cx95-archive --info --debug --style compact \
+          /usr/bin/log show --archive out/cx95.logarchive --info --debug --style compact \
             --predicate 'process == "lsd" OR process == "SpringBoard" OR process == "logd" OR process == "logd_helper" OR eventMessage CONTAINS[c] "LaunchServices" OR eventMessage CONTAINS[c] "csstore" OR eventMessage CONTAINS[c] "seed" OR eventMessage CONTAINS[c] "error"' \
             > out/cx95-logshow-filtered.txt 2> out/cx95-logshow-filtered.err
           rc=$?
@@ -75,7 +75,7 @@ jobs:
         with:
           name: cx95-oslog-decode
           path: |
-            out/cx95-archive
+            out/cx95.logarchive
             out/cx95-logshow.txt
             out/cx95-logshow.err
             out/cx95-logshow-filtered.txt
