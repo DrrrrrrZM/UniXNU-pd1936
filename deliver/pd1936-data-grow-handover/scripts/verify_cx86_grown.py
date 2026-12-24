@@ -8,10 +8,12 @@ Reads the packed DBRDISK1 output with drivers/DarwinBoot/Test/packed_ramdisk.reg
   * every APSB page found in the packed extents carries volume UUID 171d2590-2a34-44c4-a170-9c77a5e777d2;
   * official packed_ramdisk.logical_hash(): for > 2 GiB this is the SHNGSEED2 seed identity
     the native block driver computes (size + nonzero pages with their indexes).
-Then it unpacks the packed extents into a sparse raw file, attaches it with hdiutil -nomount,
-checks `diskutil apfs list -plist` for the container/volume UUIDs, runs `fsck_apfs -n` on the
-volume device and detaches again. Writes a JSON report; exit 0 only if every check passes.
-The input seed is never modified. Meant to be run with sudo on a macOS runner.
+Then it unpacks the packed extents into a sparse raw file, attaches it with hdiutil -nomount
+(-plist gives the physical store, e.g. /dev/disk2, and the synthesized APFS container disk,
+e.g. /dev/disk3; diskutil apfs list is queried with the container reference and matched on
+PhysicalStores == the attached physical store), checks the container/volume UUIDs, runs
+`fsck_apfs -n` on the volume device, and detaches again. Writes a JSON report; exit 0 only
+if every check passes. The input seed is never modified. Run with sudo on macOS.
 """
 import argparse
 import hashlib
@@ -182,6 +184,7 @@ def main():
         notes.append('fsck skipped with --skip-fsck')
     elif not packed_ok or not extents:
         report['disk_verification'] = 'not attempted: packed parse failed'
+        record('disk_verification_performed', False, 'packed parse failed')
     else:
         tmp_parent = (args.report.parent if args.report else args.seed.parent).resolve()
         with tempfile.TemporaryDirectory(prefix='verify-cx86-', dir=str(tmp_parent)) as scratch:
@@ -200,6 +203,7 @@ def main():
                 'B allocated, in %.2fs' % report['unpack_seconds'])
             report['disk_verification'] = 'attempted'
             store = None
+            reference = None
             try:
                 att = run(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage',
                            '-nomount', '-nobrowse', '-plist', str(raw)], timeout=1800)
@@ -208,7 +212,8 @@ def main():
                 log('hdiutil attach rc', att['rc'], 'in', att['seconds'], 's')
                 if att['rc'] != 0:
                     notes.append('hdiutil attach failed: ' + (att['stdout'] + att['stderr'])[-1000:])
-                else:
+                record('hdiutil_attach_ok', att['rc'] == 0, att['rc'])
+                if att['rc'] == 0:
                     attached = plistlib.loads(att['stdout'].encode())
                     physical, containers = set(), set()
                     for entry in attached.get('system-entities', []) or []:
@@ -219,19 +224,27 @@ def main():
                             containers.add(dev)
                         else:
                             physical.add(dev)
-                    log('attach physical:', sorted(physical), 'containers:', sorted(containers))
-                    if len(physical) == 1:
+                    log('attach physical stores:', sorted(physical), 'containers:', sorted(containers))
+                    report['attached_physical_stores'] = sorted(physical)
+                    report['attached_containers'] = sorted(containers)
+                    if len(physical) == 1 and len(containers) <= 1:
                         store = physical.pop()
+                        reference = next(iter(containers), None)
                     else:
-                        notes.append('unexpected physical store candidates: %r / containers %r'
+                        notes.append('unexpected attach entities: physical=%r containers=%r'
                                      % (sorted(physical), sorted(containers)))
-                if store:
+                    record('attach_entities_ok', store is not None, 'store=%r container=%r' % (store, reference))
+                entry = None
+                observed = 'none'
+                if store is not None:
                     report['attached_store'] = store
-                    entry = None
-                    deadline = time.monotonic() + 60
-                    observed = 'none'
+                    report['attached_container_reference'] = reference
+                    # Like seed-data-grow.py wait_for_container: query the synthesized APFS container
+                    # disk when hdiutil published one, and bind to it by PhysicalStores == store.
+                    deadline = time.monotonic() + 45
                     while time.monotonic() < deadline:
-                        listing = run(['diskutil', 'apfs', 'list', '-plist', store], timeout=60)
+                        query = reference or store
+                        listing = run(['diskutil', 'apfs', 'list', '-plist', query], timeout=60)
                         if listing['rc'] == 0:
                             try:
                                 parsed = plistlib.loads(listing['stdout'].encode())
@@ -239,71 +252,83 @@ def main():
                                 observed = 'plist parse error %r' % (exc,)
                                 time.sleep(0.5)
                                 continue
-                            matches = [c for c in parsed.get('Containers', []) or []
+                            containers_list = parsed.get('Containers', []) or []
+                            matches = [c for c in containers_list
                                        if any(ps.get('DeviceIdentifier') == store.lstrip('/')
                                               for ps in c.get('PhysicalStores', []) or [])]
-                            observed = '%d containers, %d matching %s' % (len(parsed.get('Containers', []) or []),
-                                                                           len(matches), store)
+                            observed = ('query=%s rc=0 containers=%d matching=%d'
+                                        % (query, len(containers_list), len(matches)))
                             if len(matches) == 1:
                                 entry = matches[0]
                                 break
+                            if len(matches) > 1:
+                                observed += ' (ambiguous: %s)' % [c.get('ContainerReference') for c in matches]
+                                break
                         else:
-                            observed = 'diskutil rc %d: %s' % (listing['rc'], (listing['stderr'] or '')[-300:])
+                            observed = ('query=%s rc=%d: %s'
+                                        % (query, listing['rc'], ((listing['stderr'] or '') + (listing['stdout'] or ''))[-400:]))
                         time.sleep(0.5)
-                    if entry is None:
-                        notes.append('no APFS container published for %s: %s' % (store, observed))
+                record('diskutil_container_found', entry is not None, observed)
+                if entry is None:
+                    notes.append('no APFS container published for store %r (reference %r): %s'
+                                 % (store, reference, observed))
+                    record('fsck_apfs_n_rc0', False, 'not run: no APFS container')
+                else:
+                    vols = []
+                    for v in entry.get('Volumes', []) or []:
+                        vols.append({
+                            'device': v.get('DeviceIdentifier'),
+                            'uuid': str(v.get('APFSVolumeUUID', '')),
+                            'name': v.get('Name'),
+                            'mount_point': v.get('MountPoint'),
+                            'capacity_ceiling': v.get('CapacityCeiling'),
+                            'capacity_free': v.get('CapacityFree'),
+                        })
+                    report['diskutil_apfs_list'] = {
+                        'container_reference': entry.get('ContainerReference'),
+                        'container_uuid': str(entry.get('APFSContainerUUID', '')),
+                        'capacity_ceiling': entry.get('CapacityCeiling'),
+                        'capacity_free': entry.get('CapacityFree'),
+                        'volumes': vols,
+                    }
+                    log('diskutil apfs list:', json.dumps(report['diskutil_apfs_list']))
+                    record('diskutil_container_uuid_kept',
+                           str(entry.get('APFSContainerUUID', '')).upper() == str(CONTAINER_UUID).upper(),
+                           entry.get('APFSContainerUUID'))
+                    record('diskutil_volume_uuid_kept',
+                           any(v['uuid'].upper() == str(VOLUME_UUID).upper() for v in vols),
+                           [v['uuid'] for v in vols])
+                    vol = next((v for v in vols if v['uuid'].upper() == str(VOLUME_UUID).upper()), None)
+                    if vol is None or not vol.get('device'):
+                        notes.append('volume with expected UUID not published; cannot fsck')
+                        record('fsck_apfs_n_rc0', False, 'not run: expected volume not published')
                     else:
-                        vols = []
-                        for v in entry.get('Volumes', []) or []:
-                            vols.append({
-                                'device': v.get('DeviceIdentifier'),
-                                'uuid': str(v.get('APFSVolumeUUID', '')),
-                                'name': v.get('Name'),
-                                'mount_point': v.get('MountPoint'),
-                                'capacity_ceiling': v.get('CapacityCeiling'),
-                                'capacity_free': v.get('CapacityFree'),
-                            })
-                        report['diskutil_apfs_list'] = {
-                            'container_reference': entry.get('ContainerReference'),
-                            'container_uuid': str(entry.get('APFSContainerUUID', '')),
-                            'capacity_ceiling': entry.get('CapacityCeiling'),
-                            'capacity_free': entry.get('CapacityFree'),
-                            'volumes': vols,
-                        }
-                        log('diskutil apfs list:', json.dumps(report['diskutil_apfs_list']))
-                        record('diskutil_container_uuid_kept',
-                               str(entry.get('APFSContainerUUID', '')).upper() == str(CONTAINER_UUID).upper(),
-                               entry.get('APFSContainerUUID'))
-                        record('diskutil_volume_uuid_kept',
-                               any(v['uuid'].upper() == str(VOLUME_UUID).upper() for v in vols),
-                               [v['uuid'] for v in vols])
-                        vol = next((v for v in vols if v['uuid'].upper() == str(VOLUME_UUID).upper()), None)
-                        if vol is None or not vol.get('device'):
-                            notes.append('volume with expected UUID not published; cannot fsck')
-                        else:
-                            vpath = vol['device'] if vol['device'].startswith('/dev/') else '/dev/' + vol['device']
-                            fs = run(['fsck_apfs', '-n', vpath], timeout=2400)
-                            out = (fs['stdout'] or '') + (fs['stderr'] or '')
-                            report['fsck_apfs_n'] = {'cmd': fs['cmd'], 'rc': fs['rc'], 'seconds': fs['seconds'],
-                                                     'output_tail': out[-4000:]}
-                            log('fsck_apfs -n', vpath, 'rc', fs['rc'], 'in', fs['seconds'], 's')
-                            log(out[-2000:])
-                            record('fsck_apfs_n_rc0', fs['rc'] == 0, fs['rc'])
+                        vpath = vol['device'] if vol['device'].startswith('/dev/') else '/dev/' + vol['device']
+                        fs = run(['fsck_apfs', '-n', vpath], timeout=2400)
+                        out = (fs['stdout'] or '') + (fs['stderr'] or '')
+                        report['fsck_apfs_n'] = {'cmd': fs['cmd'], 'rc': fs['rc'], 'seconds': fs['seconds'],
+                                                 'output_tail': out[-4000:]}
+                        log('fsck_apfs -n', vpath, 'rc', fs['rc'], 'in', fs['seconds'], 's')
+                        log(out[-2000:])
+                        record('fsck_apfs_n_rc0', fs['rc'] == 0, fs['rc'])
             except Exception as exc:  # noqa: BLE001
                 notes.append('disk verification exception: %r' % (exc,))
                 log('disk verification exception:', repr(exc))
+                record('disk_verification_exception', False, repr(exc))
             finally:
                 if store:
                     det = run(['hdiutil', 'detach', store, '-force'], timeout=300)
                     report['hdiutil_detach_rc'] = det['rc']
                     log('hdiutil detach', store, 'rc', det['rc'])
+                    record('hdiutil_detach_ok', det['rc'] == 0, det['rc'])
                     if det['rc'] != 0:
                         notes.append('hdiutil detach failed rc=%s: %s' % (det['rc'], det['stderr'][-500:]))
 
     report['checks'] = checks
     report['notes'] = notes
-    report['ok'] = bool(checks) and all(checks.values()) and not any(
-        n.startswith('hdiutil attach failed') or n.startswith('disk verification exception') for n in notes)
+    # Strict: every recorded check must pass. A non-skipped run always records the disk checks,
+    # so a missing diskutil container or skipped fsck makes ok=False.
+    report['ok'] = bool(checks) and all(checks.values())
     report['seconds'] = round(time.monotonic() - started, 2)
     log('RESULT:', 'PASS' if report['ok'] else 'FAIL', 'checks=%d failed=%d' % (
         len(checks), sum(1 for v in checks.values() if not v)))

@@ -1,0 +1,76 @@
+# cx86 follow-up: re-verify the EXACT grown seed artifact (sha256 4b5427e2...ebf, 610,528 B)
+# from run 51494327900, because the first verify step could not see the synthesized APFS
+# container disk (it queried the physical store /dev/disk2 instead of the container reference)
+# and therefore did not reach diskutil/fsck_apfs -n.
+# This run only reads deliver/pd1936-data-grow-handover/input/seed-data.cx86-217g.candidate.dbr
+# (committed byte-for-byte from that artifact): verifies its sha256, runs the fixed
+# verify_cx86_grown.py (packed_ramdisk.regions -> sparse raw -> hdiutil attach -nomount ->
+# diskutil apfs list -plist <container ref>, matched by PhysicalStores -> fsck_apfs -n),
+# and uploads report + logs. No new seed is generated here.
+name: cx86-verify-data
+
+on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - '.github/cx86-verify-trigger/**'
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner / tools / free disk
+        run: |
+          set -euo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          sw_vers
+          uname -a
+          command -v hdiutil diskutil fsck_apfs python3
+          python3 --version
+          df -h /
+          sysctl -n hw.memsize hw.ncpu
+
+      - name: Check candidate seed identity (grown artifact from run 51494327900)
+        run: |
+          set -euo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          mkdir -p out/cx86-verify
+          CAND=deliver/pd1936-data-grow-handover/input/seed-data.cx86-217g.candidate.dbr
+          test -s "$CAND"
+          test "$(stat -f%z "$CAND")" = "610528"
+          echo "4b5427e2060d08407f326d3dec5d8f1bb2991b0d174ae58ce33165f5a98f7ebf  $CAND" | shasum -a 256 -c -
+          shasum -a 256 "$CAND" > out/cx86-verify/candidate.sha256
+          stat -f%z "$CAND" > out/cx86-verify/candidate.bytes
+          ls -l "$CAND"
+
+      - name: Validate candidate (packed_ramdisk regions, UUIDs, container ref diskutil, fsck_apfs -n)
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          CAND=deliver/pd1936-data-grow-handover/input/seed-data.cx86-217g.candidate.dbr
+          T0=$(date +%s)
+          sudo "$(command -v python3)" deliver/pd1936-data-grow-handover/scripts/verify_cx86_grown.py \
+            "$CAND" --gib 217 --report out/cx86-verify/verify-report.json 2>&1 | tee out/cx86-verify/verify.log
+          rc=${PIPESTATUS[0]}
+          T1=$(date +%s)
+          echo "verify rc=$rc elapsed=$((T1 - T0))s"
+          echo "$((T1 - T0))s" > out/cx86-verify/verify.elapsed.txt
+          exit $rc
+
+      - name: Upload verification artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-cx86-217g-verify
+          path: |
+            out/cx86-verify/verify-report.json
+            out/cx86-verify/verify.log
+            out/cx86-verify/verify.elapsed.txt
+            out/cx86-verify/candidate.sha256
+            out/cx86-verify/candidate.bytes
+          if-no-files-found: warn
