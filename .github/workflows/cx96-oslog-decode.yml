@@ -1,0 +1,99 @@
+name: cx96-oslog-decode
+
+on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - '.github/cx96-ufdump/**'
+  workflow_dispatch:
+
+jobs:
+  decode:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble cx96 archive with uuidtext
+        run: |
+          set -euo pipefail
+          rm -rf out/cx96.logarchive
+          mkdir -p out/cx96.logarchive
+          cp -R .github/cx95-ufdump/Persist .github/cx95-ufdump/Special .github/cx95-ufdump/timesync out/cx96.logarchive/
+          cp .github/cx95-ufdump/logd.0.log .github/cx95-ufdump/logd_helper.0.log .github/cx95-ufdump/version.plist out/cx96.logarchive/
+          tar xzf .github/cx96-ufdump/uuidtext.tar.gz -C out/cx96.logarchive --strip-components=1
+          echo "top dirs:"; find out/cx96.logarchive -maxdepth 1 -type d | wc -l
+          du -sh out/cx96.logarchive
+          ls out/cx96.logarchive | head -20
+
+      - name: Fetch and build mandiant unifiedlog_iterator
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/mandiant/macos-UnifiedLogs /tmp/mul
+          cd /tmp/mul
+          cargo build --release --manifest-path examples/Cargo.toml -p unifiedlog_iterator
+          find /tmp/mul -type f -name unifiedlog_iterator -exec ls -l {} \;
+
+      - name: Parse archive with uuidtext context
+        run: |
+          set -uo pipefail
+          B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
+          $B --mode log-archive --input out/cx96.logarchive > out/cx96-ul.jsonl 2> out/cx96-ul.err
+          echo "parse rc=$?"
+          wc -l -c out/cx96-ul.jsonl out/cx96-ul.err || true
+          head -5 out/cx96-ul.err || true
+          exit 0
+
+      - name: Filter lsd/SpringBoard and keyword entries
+        run: |
+          set -uo pipefail
+          python3 - <<'EOF'
+import json, collections
+src = 'out/cx96-ul.jsonl'
+foc = open('out/cx96-focused.jsonl', 'w')
+cnt = 0
+tot = 0
+kws = ('csstore', 'seed', 'launchservices', 'lscopystore', 'error', 'failed', 'denied', 'timeout')
+for l in open(src, errors='replace'):
+    tot += 1
+    low = l.lower()
+    try:
+        o = json.loads(l)
+    except Exception:
+        continue
+    if o.get('pid') in (26, 98) or any(k in low for k in ('csstore', 'seed')):
+        foc.write(l); cnt += 1
+foc.close()
+print('total', tot, 'focused', cnt)
+c = collections.Counter()
+for l in open('out/cx96-focused.jsonl', errors='replace'):
+    try: o = json.loads(l)
+    except Exception: continue
+    m = (o.get('message') or '')[:160].replace('\n', ' ')
+    c[(o.get('pid'), o.get('subsystem'), o.get('category'), m)] += 1
+with open('out/cx96-focused-top.txt', 'w') as f:
+    for k, v in c.most_common(300):
+        f.write('%6d %s\n' % (v, k))
+# keyword hits only (all pids) for seed/csstore/LSCopyStore
+with open('out/cx96-keyhits.jsonl', 'w') as f:
+    for l in open(src, errors='replace'):
+        low = l.lower()
+        if any(k in low for k in ('csstore', 'seed', 'lscopystore')):
+            f.write(l)
+print('top written')
+EOF
+          wc -l out/cx96-focused.jsonl out/cx96-keyhits.jsonl out/cx96-focused-top.txt || true
+          head -50 out/cx96-focused-top.txt || true
+
+      - name: Upload cx96 oslog results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cx96-oslog-decode
+          path: |
+            out/cx96-ul.err
+            out/cx96-focused.jsonl
+            out/cx96-keyhits.jsonl
+            out/cx96-focused-top.txt
+          if-no-files-found: warn
