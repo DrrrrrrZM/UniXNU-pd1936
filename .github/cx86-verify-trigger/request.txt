@@ -1,2 +1,4 @@
 verify 4b5427e2060d08407f326d3dec5d8f1bb2991b0d174ae58ce33165f5a98f7ebf
 r2-single-container-fallback
+
+r3-store-id-strip-dev

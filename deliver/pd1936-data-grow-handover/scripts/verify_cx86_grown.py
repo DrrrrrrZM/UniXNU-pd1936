@@ -258,8 +258,9 @@ def main():
                             report['diskutil_last_query'] = {'query': query, 'rc': 0,
                                                              'containers': len(containers_list),
                                                              'physical_store_ids': phys_seen}
+                            store_id = store.removeprefix('/dev/')
                             matches = [c for c in containers_list
-                                       if any(ps.get('DeviceIdentifier') == store.lstrip('/')
+                                       if any(ps.get('DeviceIdentifier') == store_id
                                               for ps in c.get('PhysicalStores', []) or [])]
                             observed = ('query=%s rc=0 containers=%d matching=%d physical_store_ids=%r'
                                         % (query, len(containers_list), len(matches), phys_seen))
