@@ -88,13 +88,13 @@ jobs:
           cargo build --release --manifest-path examples/Cargo.toml -p unifiedlog_iterator > /tmp/mul-build.log 2>&1
           echo "build rc=$?"
           tail -20 /tmp/mul-build.log || true
-          ls -l target/release/unifiedlog_iterator || true
+          find /tmp/mul -type f -name unifiedlog_iterator -exec ls -l {} \; || true
 
       - name: unifiedlog_iterator single-file Persist
         continue-on-error: true
         run: |
           set -uo pipefail
-          B=/tmp/mul/target/release/unifiedlog_iterator
+          B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
           if [ -x "$B" ]; then
             timeout 900 $B --mode single-file --input out/cx95.logarchive/Persist/0000000000000001.tracev3 > out/cx95-ul-Persist.jsonl 2> out/cx95-ul-Persist.err
             echo "single-file rc=$?"
@@ -107,7 +107,7 @@ jobs:
         continue-on-error: true
         run: |
           set -uo pipefail
-          B=/tmp/mul/target/release/unifiedlog_iterator
+          B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
           if [ -x "$B" ]; then
             timeout 1200 $B --mode log-archive --input out/cx95.logarchive > out/cx95-ul-archive.jsonl 2> out/cx95-ul-archive.err
             echo "archive rc=$?"
