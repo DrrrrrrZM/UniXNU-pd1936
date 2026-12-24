@@ -1,0 +1,137 @@
+# cx86: grow the cx80 2 GiB Data seed (sha256 30ab4124...fe1, 520,352 B) to GIB GiB
+# (default 217 = 233,001,975,808 B / 56,885,248 blocks) on a real macOS runner using the
+# official deliver/pd1936-data-grow-handover/scripts/seed-data-grow.py:
+#   sparse raw (truncate GIB GiB) + seed extents -> hdiutil attach -nomount
+#   -> diskutil apfs resizeContainer <container> 0 -> NXSB check -> packed_ramdisk.pack DBRDISK1.
+# Then verify_cx86_grown.py re-reads the DBRDISK1 with packed_ramdisk.regions, checks the
+# Packed logical size / block_count / container UUID / all APSB volume UUIDs / logical_hash,
+# unpacks it to a sparse raw, re-attaches -nomount, checks diskutil APFS UUIDs and runs
+# fsck_apfs -n on the volume. Nothing is written to the device; the input base is read-only.
+# workflow_dispatch only (no push trigger): committing this file starts no run.
+name: cx86-grow-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      gib:
+        description: 'target container size in GiB (3..1024)'
+        required: false
+        default: '217'
+
+jobs:
+  grow:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner / tools / free disk
+        run: |
+          set -euo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          sw_vers
+          uname -a
+          command -v hdiutil diskutil fsck_apfs python3
+          python3 --version
+          df -h /
+          sysctl -n hw.memsize hw.ncpu
+
+      - name: Verify input base seed cx80 2 GiB is read-only and unchanged
+        run: |
+          set -euo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          mkdir -p out/cx86
+          BASE=deliver/pd1936-data-grow-handover/input/cx80-base.dbr
+          test -s "$BASE"
+          test "$(stat -f%z "$BASE")" = "520352"
+          echo "30ab4124fb85b2fc0548ba1f184408bfb8ecb9479be7bd18cf21998e57726fe1  $BASE" | shasum -a 256 -c -
+          chmod a-w "$BASE"
+          python3 - <<'PY' | tee out/cx86/base-check.log
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'deliver/pd1936-data-grow-handover/drivers/DarwinBoot/Test')
+          import packed_ramdisk as pr
+          meta, header = pr.inspect(Path('deliver/pd1936-data-grow-handover/input/cx80-base.dbr'))
+          print(json.dumps(meta, indent=2))
+          print('NXSB' if header[32:36] == b'NXSB' else 'NO NXSB')
+          assert meta['packed'] and meta['bytes'] == 1999998976 and meta['encoded_bytes'] == 520352
+          assert meta['encoded_sha256'] == '30ab4124fb85b2fc0548ba1f184408bfb8ecb9479be7bd18cf21998e57726fe1'
+          PY
+          shasum -a 256 "$BASE" > out/cx86/base.sha256
+          stat -f%z "$BASE" > out/cx86/base.bytes
+          ls -l "$BASE"
+
+      - name: Grow Data seed with official seed-data-grow.py --gib ${{ inputs.gib || '217' }}
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          GIB="${{ inputs.gib || '217' }}"
+          OUT="out/cx86/seed-data.cx86-${GIB}g.dbr"
+          echo "GIB=$GIB OUT=$OUT"
+          T0=$(date +%s)
+          python3 deliver/pd1936-data-grow-handover/scripts/seed-data-grow.py --gib "$GIB" \
+            deliver/pd1936-data-grow-handover/input/cx80-base.dbr "$OUT" 2>&1 | tee out/cx86/grow.log
+          rc=${PIPESTATUS[0]}
+          T1=$(date +%s)
+          echo "grow rc=$rc elapsed=$((T1 - T0))s"
+          echo "$((T1 - T0))" > out/cx86/grow.elapsed.txt
+          df -h /
+          ls -l out/cx86/ || true
+          exit $rc
+
+      - name: Validate grown seed (packed_ramdisk regions, UUIDs, diskutil, fsck_apfs -n)
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          GIB="${{ inputs.gib || '217' }}"
+          OUT="out/cx86/seed-data.cx86-${GIB}g.dbr"
+          T0=$(date +%s)
+          sudo "$(command -v python3)" deliver/pd1936-data-grow-handover/scripts/verify_cx86_grown.py \
+            "$OUT" --gib "$GIB" --report out/cx86/verify-report.json 2>&1 | tee out/cx86/verify.log
+          rc=${PIPESTATUS[0]}
+          T1=$(date +%s)
+          echo "verify rc=$rc elapsed=$((T1 - T0))s"
+          echo "$((T1 - T0))" > out/cx86/verify.elapsed.txt
+          exit $rc
+
+      - name: Check the grown seed file on disk
+        run: |
+          set -euo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          GIB="${{ inputs.gib || '217' }}"
+          OUT="out/cx86/seed-data.cx86-${GIB}g.dbr"
+          ls -l "$OUT"
+          shasum -a 256 "$OUT" | tee out/cx86/output.sha256
+          stat -f%z "$OUT" > out/cx86/output.bytes
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-cx86-${{ inputs.gib || '217' }}g-logs
+          path: |
+            out/cx86/seed-data.cx86-${{ inputs.gib || '217' }}g.dbr
+            out/cx86/grow.log
+            out/cx86/grow.elapsed.txt
+            out/cx86/verify.log
+            out/cx86/verify.elapsed.txt
+            out/cx86/verify-report.json
+            out/cx86/base-check.log
+            out/cx86/base.sha256
+            out/cx86/base.bytes
+            out/cx86/output.sha256
+            out/cx86/output.bytes
+          if-no-files-found: warn
+
+      - name: Upload grown seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd1936-data-cx86-${{ inputs.gib || '217' }}g
+          path: |
+            out/cx86/seed-data.cx86-${{ inputs.gib || '217' }}g.dbr
+            out/cx86/verify-report.json
+            out/cx86/grow.log
+            out/cx86/verify.log
+            out/cx86/base.sha256
+            out/cx86/output.sha256
+          if-no-files-found: error
