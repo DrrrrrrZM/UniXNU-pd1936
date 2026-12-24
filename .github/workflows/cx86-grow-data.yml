@@ -7,10 +7,16 @@
 # Packed logical size / block_count / container UUID / all APSB volume UUIDs / logical_hash,
 # unpacks it to a sparse raw, re-attaches -nomount, checks diskutil APFS UUIDs and runs
 # fsck_apfs -n on the volume. Nothing is written to the device; the input base is read-only.
-# workflow_dispatch only (no push trigger): committing this file starts no run.
+# Trigger: pushing a change under .github/cx86-grow-trigger/** (default 217 GiB), or
+# workflow_dispatch with input gib (once the workflow is known to GitHub Actions).
 name: cx86-grow-data
 
 on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - '.github/cx86-grow-trigger/**'
   workflow_dispatch:
     inputs:
       gib:
