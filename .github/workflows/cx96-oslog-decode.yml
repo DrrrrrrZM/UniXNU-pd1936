@@ -49,40 +49,40 @@ jobs:
         run: |
           set -uo pipefail
           python3 - <<'EOF'
-import json, collections
-src = 'out/cx96-ul.jsonl'
-foc = open('out/cx96-focused.jsonl', 'w')
-cnt = 0
-tot = 0
-kws = ('csstore', 'seed', 'launchservices', 'lscopystore', 'error', 'failed', 'denied', 'timeout')
-for l in open(src, errors='replace'):
-    tot += 1
-    low = l.lower()
-    try:
-        o = json.loads(l)
-    except Exception:
-        continue
-    if o.get('pid') in (26, 98) or any(k in low for k in ('csstore', 'seed')):
-        foc.write(l); cnt += 1
-foc.close()
-print('total', tot, 'focused', cnt)
-c = collections.Counter()
-for l in open('out/cx96-focused.jsonl', errors='replace'):
-    try: o = json.loads(l)
-    except Exception: continue
-    m = (o.get('message') or '')[:160].replace('\n', ' ')
-    c[(o.get('pid'), o.get('subsystem'), o.get('category'), m)] += 1
-with open('out/cx96-focused-top.txt', 'w') as f:
-    for k, v in c.most_common(300):
-        f.write('%6d %s\n' % (v, k))
-# keyword hits only (all pids) for seed/csstore/LSCopyStore
-with open('out/cx96-keyhits.jsonl', 'w') as f:
-    for l in open(src, errors='replace'):
-        low = l.lower()
-        if any(k in low for k in ('csstore', 'seed', 'lscopystore')):
-            f.write(l)
-print('top written')
-EOF
+          import json, collections
+          src = 'out/cx96-ul.jsonl'
+          foc = open('out/cx96-focused.jsonl', 'w')
+          cnt = 0
+          tot = 0
+          kws = ('csstore', 'seed', 'launchservices', 'lscopystore', 'error', 'failed', 'denied', 'timeout')
+          for l in open(src, errors='replace'):
+              tot += 1
+              low = l.lower()
+              try:
+                  o = json.loads(l)
+              except Exception:
+                  continue
+              if o.get('pid') in (26, 98) or any(k in low for k in ('csstore', 'seed')):
+                  foc.write(l); cnt += 1
+          foc.close()
+          print('total', tot, 'focused', cnt)
+          c = collections.Counter()
+          for l in open('out/cx96-focused.jsonl', errors='replace'):
+              try: o = json.loads(l)
+              except Exception: continue
+              m = (o.get('message') or '')[:160].replace('\n', ' ')
+              c[(o.get('pid'), o.get('subsystem'), o.get('category'), m)] += 1
+          with open('out/cx96-focused-top.txt', 'w') as f:
+              for k, v in c.most_common(300):
+                  f.write('%6d %s\n' % (v, k))
+          # keyword hits only (all pids) for seed/csstore/LSCopyStore
+          with open('out/cx96-keyhits.jsonl', 'w') as f:
+              for l in open(src, errors='replace'):
+                  low = l.lower()
+                  if any(k in low for k in ('csstore', 'seed', 'lscopystore')):
+                      f.write(l)
+          print('top written')
+          EOF
           wc -l out/cx96-focused.jsonl out/cx96-keyhits.jsonl out/cx96-focused-top.txt || true
           head -50 out/cx96-focused-top.txt || true
 
