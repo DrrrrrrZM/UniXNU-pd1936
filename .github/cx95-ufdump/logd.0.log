@@ -1,0 +1,13 @@
+2026-12-13 02:10:39-0800 logd[25]: libtrace_kic=1
+2026-12-13 02:10:39-0800 logd[25]: _read_kernel_uuid calling _logd_uuiddb_harvest_kernel for 2CBB6573-15DD-3209-8831-DE2BC95E6765
+2026-12-13 02:10:39-0800 logd[25]: assertion failed: 21H461: logd + 105948 [F65F3793-7045-37BC-ACAC-47B490488799]: 0x2
+2026-12-13 02:10:39-0800 logd[25]: assertion failed: 21H461: logd + 105948 [F65F3793-7045-37BC-ACAC-47B490488799]: 0x2
+2026-12-13 02:10:40-0800 logd[25]: _logd_read_kernel_info calling _logd_uuiddb_harvest_kernel for 2CBB6573-15DD-3209-8831-DE2BC95E6765
+2026-12-13 02:11:44-0800 logd[25]: Unable to get path for 100
+2026-12-13 02:11:44-0800 logd[25]: Unable to get path for 102
+2026-12-13 02:11:51-0800 logd[25]: Unable to get path for 103
+2026-12-13 02:11:52-0800 logd[25]: Unable to get path for 113
+2026-12-13 02:11:59-0800 logd[25]: Unable to get path for 169
+2026-12-13 02:12:14-0800 logd[25]: Unable to get path for 190
+2026-12-13 02:13:35-0800 logd[25]: Unable to get path for 217
+2026-12-13 02:14:57-0800 logd[25]: Unable to get path for 248

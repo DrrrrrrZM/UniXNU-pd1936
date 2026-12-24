@@ -1,0 +1,7 @@
+2026-12-13 02:10:39-0800 logd_helper[88]: Started logd_helper
+2026-12-13 02:10:39-0800 logd_helper[88]: Migrating: "/private/var/db/diagnostics"
+2026-12-13 02:10:39-0800 logd_helper[88]: Migrating: "/private/var/db/diagnostics/timesync"
+2026-12-13 02:10:39-0800 logd_helper[88]: Migrating: "/private/var/db/uuidtext"
+2026-12-13 02:10:40-0800 logd_helper[88]: Migrating: "/Library/Preferences/Logging"
+2026-12-13 02:10:51-0800 logd_helper[88]: Harvesting: 590D839A-82D2-30F1-A17D-0CC053420F73
+2026-12-13 02:15:52-0800 logd_helper[88]: Harvest Complete for 590D839A-82D2-30F1-A17D-0CC053420F73: 0

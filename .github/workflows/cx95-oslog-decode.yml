@@ -1,0 +1,86 @@
+name: cx95-oslog-decode
+
+on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - '.github/cx95-ufdump/**'
+  workflow_dispatch:
+
+jobs:
+  decode:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show runner / OS / log tool
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          sw_vers
+          uname -a
+          /usr/bin/log --version || true
+          find .github/cx95-ufdump -type f -exec ls -l {} \;
+
+      - name: Assemble cx95 archive directory
+        run: |
+          set -euo pipefail
+          rm -rf out/cx95-archive
+          mkdir -p out/cx95-archive/Persist out/cx95-archive/Special out/cx95-archive/timesync
+          cp .github/cx95-ufdump/Persist/0000000000000001.tracev3 out/cx95-archive/Persist/
+          cp .github/cx95-ufdump/Special/0000000000000001.tracev3 out/cx95-archive/Special/
+          cp .github/cx95-ufdump/timesync/0000000000000002.timesync out/cx95-archive/timesync/
+          cp .github/cx95-ufdump/version.plist .github/cx95-ufdump/logd.0.log .github/cx95-ufdump/logd_helper.0.log out/cx95-archive/
+          find out/cx95-archive -type f -exec ls -l {} \;
+          xxd -l 32 out/cx95-archive/Persist/0000000000000001.tracev3 || true
+
+      - name: log show --archive (info/debug, compact)
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          T0=$(date +%s)
+          /usr/bin/log show --archive out/cx95-archive --info --debug --style compact > out/cx95-logshow.txt 2> out/cx95-logshow.err
+          rc=$?
+          T1=$(date +%s)
+          echo "log show rc=$rc elapsed=$((T1-T0))s"
+          echo "$rc" > out/cx95-logshow.rc
+          wc -l out/cx95-logshow.txt out/cx95-logshow.err || true
+          head -40 out/cx95-logshow.err || true
+          tail -20 out/cx95-logshow.err || true
+          head -20 out/cx95-logshow.txt || true
+          exit 0
+
+      - name: log show --archive (predicate lsd / SpringBoard / LaunchServices / csstore / seed / error)
+        run: |
+          set -uo pipefail
+          export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
+          /usr/bin/log show --archive out/cx95-archive --info --debug --style compact \
+            --predicate 'process == "lsd" OR process == "SpringBoard" OR process == "logd" OR process == "logd_helper" OR eventMessage CONTAINS[c] "LaunchServices" OR eventMessage CONTAINS[c] "csstore" OR eventMessage CONTAINS[c] "seed" OR eventMessage CONTAINS[c] "error"' \
+            > out/cx95-logshow-filtered.txt 2> out/cx95-logshow-filtered.err
+          rc=$?
+          echo "filtered log show rc=$rc"
+          echo "$rc" > out/cx95-logshow-filtered.rc
+          wc -l out/cx95-logshow-filtered.txt out/cx95-logshow-filtered.err || true
+          head -40 out/cx95-logshow-filtered.err || true
+          head -20 out/cx95-logshow-filtered.txt || true
+          grep -n -i -E 'launchservices|lsd|csstore|seed' out/cx95-logshow.txt | head -300 > out/cx95-key-greps.txt || true
+          wc -l out/cx95-key-greps.txt || true
+          exit 0
+
+      - name: Upload decoded archive + log show output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cx95-oslog-decode
+          path: |
+            out/cx95-archive
+            out/cx95-logshow.txt
+            out/cx95-logshow.err
+            out/cx95-logshow-filtered.txt
+            out/cx95-logshow-filtered.err
+            out/cx95-key-greps.txt
+            out/cx95-logshow.rc
+            out/cx95-logshow-filtered.rc
+          if-no-files-found: warn
