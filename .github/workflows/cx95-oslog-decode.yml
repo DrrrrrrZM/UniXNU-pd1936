@@ -96,7 +96,7 @@ jobs:
           set -uo pipefail
           B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
           if [ -x "$B" ]; then
-            timeout 900 $B --mode single-file --input out/cx95.logarchive/Persist/0000000000000001.tracev3 > out/cx95-ul-Persist.jsonl 2> out/cx95-ul-Persist.err
+            $B --mode single-file --input out/cx95.logarchive/Persist/0000000000000001.tracev3 > out/cx95-ul-Persist.jsonl 2> out/cx95-ul-Persist.err
             echo "single-file rc=$?"
             wc -c out/cx95-ul-Persist.jsonl out/cx95-ul-Persist.err || true
             head -5 out/cx95-ul-Persist.err || true
@@ -109,7 +109,7 @@ jobs:
           set -uo pipefail
           B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
           if [ -x "$B" ]; then
-            timeout 1200 $B --mode log-archive --input out/cx95.logarchive > out/cx95-ul-archive.jsonl 2> out/cx95-ul-archive.err
+            $B --mode log-archive --input out/cx95.logarchive > out/cx95-ul-archive.jsonl 2> out/cx95-ul-archive.err
             echo "archive rc=$?"
             wc -c out/cx95-ul-archive.jsonl out/cx95-ul-archive.err || true
             head -5 out/cx95-ul-archive.err || true
