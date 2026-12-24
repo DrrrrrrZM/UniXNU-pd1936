@@ -1,4 +1,4 @@
-﻿name: cx95-oslog-decode
+name: cx95-oslog-decode
 
 on:
   push:
@@ -69,6 +69,50 @@ jobs:
           wc -l out/cx95-key-greps.txt || true
           exit 0
 
+
+      - name: Check rust toolchain
+        run: |
+          set -uo pipefail
+          which cargo rustc || true
+          cargo --version || true
+          rustc --version || true
+
+      - name: Fetch and build mandiant/macos-UnifiedLogs unifiedlog_iterator
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          git clone --depth 1 https://github.com/mandiant/macos-UnifiedLogs /tmp/mul 2>&1 | tail -2
+          cd /tmp/mul
+          cargo build --release --manifest-path examples/Cargo.toml -p unifiedlog_iterator > /tmp/mul-build.log 2>&1
+          echo "build rc=$?"
+          tail -20 /tmp/mul-build.log || true
+          ls -l target/release/unifiedlog_iterator || true
+
+      - name: unifiedlog_iterator single-file Persist
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          B=/tmp/mul/target/release/unifiedlog_iterator
+          if [ -x "$B" ]; then
+            timeout 900 $B --mode single-file --input out/cx95.logarchive/Persist/0000000000000001.tracev3 > out/cx95-ul-Persist.jsonl 2> out/cx95-ul-Persist.err
+            echo "single-file rc=$?"
+            wc -c out/cx95-ul-Persist.jsonl out/cx95-ul-Persist.err || true
+            head -5 out/cx95-ul-Persist.err || true
+            head -3 out/cx95-ul-Persist.jsonl || true
+          fi
+
+      - name: unifiedlog_iterator log-archive
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          B=/tmp/mul/target/release/unifiedlog_iterator
+          if [ -x "$B" ]; then
+            timeout 1200 $B --mode log-archive --input out/cx95.logarchive > out/cx95-ul-archive.jsonl 2> out/cx95-ul-archive.err
+            echo "archive rc=$?"
+            wc -c out/cx95-ul-archive.jsonl out/cx95-ul-archive.err || true
+            head -5 out/cx95-ul-archive.err || true
+            head -3 out/cx95-ul-archive.jsonl || true
+          fi
       - name: Upload decoded archive + log show output
         if: always()
         uses: actions/upload-artifact@v4
@@ -83,4 +127,8 @@ jobs:
             out/cx95-key-greps.txt
             out/cx95-logshow.rc
             out/cx95-logshow-filtered.rc
+            out/cx95-ul-Persist.jsonl
+            out/cx95-ul-Persist.err
+            out/cx95-ul-archive.jsonl
+            out/cx95-ul-archive.err
           if-no-files-found: warn
