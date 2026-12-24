@@ -37,6 +37,7 @@ jobs:
           xxd -l 32 out/cx95.logarchive/Persist/0000000000000001.tracev3 || true
 
       - name: log show --archive (info/debug, compact)
+        continue-on-error: true
         run: |
           set -uo pipefail
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
@@ -53,6 +54,7 @@ jobs:
           exit 0
 
       - name: log show --archive (predicate lsd / SpringBoard / LaunchServices / csstore / seed / error)
+        continue-on-error: true
         run: |
           set -uo pipefail
           export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
