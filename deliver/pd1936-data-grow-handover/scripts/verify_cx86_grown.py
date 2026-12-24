@@ -253,16 +253,29 @@ def main():
                                 time.sleep(0.5)
                                 continue
                             containers_list = parsed.get('Containers', []) or []
+                            phys_seen = [ps.get('DeviceIdentifier') for c in containers_list
+                                         for ps in c.get('PhysicalStores', []) or []]
+                            report['diskutil_last_query'] = {'query': query, 'rc': 0,
+                                                             'containers': len(containers_list),
+                                                             'physical_store_ids': phys_seen}
                             matches = [c for c in containers_list
                                        if any(ps.get('DeviceIdentifier') == store.lstrip('/')
                                               for ps in c.get('PhysicalStores', []) or [])]
-                            observed = ('query=%s rc=0 containers=%d matching=%d'
-                                        % (query, len(containers_list), len(matches)))
+                            observed = ('query=%s rc=0 containers=%d matching=%d physical_store_ids=%r'
+                                        % (query, len(containers_list), len(matches), phys_seen))
                             if len(matches) == 1:
                                 entry = matches[0]
                                 break
                             if len(matches) > 1:
                                 observed += ' (ambiguous: %s)' % [c.get('ContainerReference') for c in matches]
+                                break
+                            if len(containers_list) == 1:
+                                # hdiutil -plist already associated this single container reference with
+                                # our raw image's physical store; accept the sole container returned for it.
+                                entry = containers_list[0]
+                                report['diskutil_match_fallback'] = (
+                                    'single container returned for hdiutil container reference %s '
+                                    '(store %s); PhysicalStores=%r' % (query, store, phys_seen))
                                 break
                         else:
                             observed = ('query=%s rc=%d: %s'
