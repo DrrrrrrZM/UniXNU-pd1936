@@ -1,0 +1,87 @@
+name: cx103-oslog-decode
+
+on:
+  push:
+    branches:
+      - handover/data-grow
+    paths:
+      - '.github/cx103-ufdump/**'
+  workflow_dispatch:
+
+jobs:
+  decode:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble cx103 archive (late snapshot tracev3 + cx103 uuidtext)
+        run: |
+          set -euo pipefail
+          rm -rf out/cx103.logarchive
+          mkdir -p out/cx103.logarchive
+          tar xzf .github/cx103-ufdump/cx103-uuidtext.tar.gz -C out/cx103.logarchive --strip-components=1
+          tar xzf .github/cx103-ufdump/cx103-trace.tar.gz -C out/cx103.logarchive
+          ls out/cx103.logarchive | head
+          ls -l out/cx103.logarchive/Persist out/cx103.logarchive/Special
+
+      - name: Fetch and build mandiant unifiedlog_iterator
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/mandiant/macos-UnifiedLogs /tmp/mul
+          cd /tmp/mul
+          cargo build --release --manifest-path examples/Cargo.toml -p unifiedlog_iterator
+          find /tmp/mul -type f -name unifiedlog_iterator -exec ls -l {} \;
+
+      - name: Parse archive with uuidtext context
+        run: |
+          set -uo pipefail
+          B=$(find /tmp/mul -type f -name unifiedlog_iterator | head -1)
+          $B --mode log-archive --input out/cx103.logarchive > out/cx103-ul.jsonl 2> out/cx103-ul.err
+          echo "parse rc=$?"
+          wc -l -c out/cx103-ul.jsonl out/cx103-ul.err || true
+          head -5 out/cx103-ul.err || true
+
+      - name: Stats (pid/subsystem, FrameInfo drop counts)
+        run: |
+          set -uo pipefail
+          python3 - <<'PYEOF'
+          import json, collections
+          src = 'out/cx103-ul.jsonl'
+          bypid = collections.Counter(); bysub = collections.Counter()
+          drop_ts = []
+          other = collections.Counter()
+          n = 0; tmin = None; tmax = None
+          for l in open(src, errors='replace'):
+              try: o = json.loads(l)
+              except Exception: continue
+              n += 1
+              bypid[o.get('pid')] += 1
+              bysub[(o.get('pid'), o.get('subsystem'))] += 1
+              m = o.get('message') or ''
+              if 'FrameInfoNotifyFunc dropped' in m: drop_ts.append(o.get('timestamp'))
+              if 'drop' in m.lower() and 'FrameInfo' not in m: other[m[:130]] += 1
+              t = o.get('timestamp') or ''
+              if tmin is None or t < tmin: tmin = t
+              if tmax is None or t > tmax: tmax = t
+          with open('out/cx103-stats.txt', 'w') as f:
+              f.write('total %d time %s .. %s\n' % (n, tmin, tmax))
+              f.write('FRAMEINFO_DROP_COUNT %d\n' % len(drop_ts))
+              if drop_ts: f.write('first %s last %s\n' % (drop_ts[0], drop_ts[-1]))
+              f.write('BY PID:\n')
+              for k, v in bypid.most_common(40): f.write('%8d %s\n' % (v, k))
+              f.write('TOP SUBSYS:\n')
+              for k, v in bysub.most_common(60): f.write('%8d %s\n' % (v, k))
+          print(open('out/cx103-stats.txt').read()[:4000])
+          PYEOF
+
+      - name: Upload cx103 oslog results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cx103-oslog-decode
+          path: |
+            out/cx103-ul.jsonl
+            out/cx103-ul.err
+            out/cx103-stats.txt
+          if-no-files-found: warn
